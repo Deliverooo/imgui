@@ -607,9 +607,10 @@ auto ImGui_ImplToaster_CreateWindow(ImGuiViewport *viewport) -> void
 	wd->swapchain = gpu::swapchain_create(bd->gpuCtx, gpu::SwapchainDesc{
 											  .surface = wd->surface,
 											  .initialExtent = {static_cast<uint32>(viewport->Size.x), static_cast<uint32>(viewport->Size.y)},
-											  .targetMinImageCount = 3u,
+											  .targetMinImageCount = 2u,
 											  .maxFramerate = gpu::c_uncappedFramerate,
-											  .lowLatencyEnable = false
+											  .lowLatencyEnable = false,
+											  .targetPresentMode = gpu::EPresentMode::eImmediate
 										  });
 
 	wd->commandAllocators.resize(bd->maxFramesInFlight);

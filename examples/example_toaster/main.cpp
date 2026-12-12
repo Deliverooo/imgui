@@ -211,6 +211,7 @@ TST_OS_WINMAIN()
 
 		float64 accumulator{0.0};
 		uint64  frame_count{0ull};
+
 		while (true)
 		{
 			{
