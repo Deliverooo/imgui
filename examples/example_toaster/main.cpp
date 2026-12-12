@@ -19,22 +19,17 @@ using namespace toaster;
 #include <GLFW/glfw3.h>
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
-#pragma comment(lib, "winmm.lib")
+
+#include <tracy/Tracy.hpp>
+#define IG_PROFILE_SCP_N(__name) ZoneScopedN(__name)
 
 TST_OS_WINMAIN()
 {
-	#ifndef NDEBUG
-	os::output_console_create("Toaster Test Debug Output");
-	#endif
+	Allocator allocator{};
+	allocator_create(allocator);
 
-	rpmalloc_interface_t malloc_interface{};
-	malloc_interface.error_callback = +[](CString p_message) -> void
-	{
-		printf("rpmalloc Error: %s\n", p_message);
-	};
-	rpmalloc_initialize(&malloc_interface);
-
-	#if 1
+	os::OutputConsole output_console{};
+	os::output_console_create(output_console, L"Toaster Test Output");
 
 	struct Application;
 
@@ -73,6 +68,7 @@ TST_OS_WINMAIN()
 		uint32  frameIndex{0u};
 		uint32  maxFramesInFlight{c_max_frames_in_flight};
 		float32 deltaTime{0.0f};
+		uint32  fps{0u};
 	};
 
 	Application app;
@@ -80,12 +76,9 @@ TST_OS_WINMAIN()
 	{
 		// Create the GPU contexts
 		gpu::GPUContextDesc gpu_ctx_desc{};
-		#ifndef NDEBUG
 		gpu_ctx_desc.enableDebugInfo = false;
-		#else
-		gpu_ctx_desc.enableDebugInfo = false;
-		#endif
-		gpu_ctx_desc.usingSwapchain                  = true;
+		gpu_ctx_desc.usingSwapchain  = true;
+
 		gpu_ctx_desc.maxConcurrentSwapchainWorkloads = c_max_frames_in_flight;
 		app.gpuCtx                                   = gpu::gpu_ctx_create(gpu_ctx_desc);
 		app.frameCtx                                 = gpu::frame_ctx_create(app.gpuCtx, gpu::FrameContextDesc{.maxFramesInFlight = c_max_frames_in_flight});
@@ -134,29 +127,17 @@ TST_OS_WINMAIN()
 		app_layer.initFn   = +[](Application &p_app, void *p_layer) mutable -> void
 		{
 			auto layer{static_cast<TestLayer *>(p_layer)};
-
-			(void) ImGui::CreateContext();
-			ImGui_ImplToaster_InitInfo imgui_toaster_init_info{
-				.gpuCtx = p_app.gpuCtx,
-				.uploadCtx = p_app.uploadCtx,
-				.resourceHeap = p_app.resourceHeap,
-				.samplerHeap = p_app.samplerHeap,
-				.maxFramesInFlight = c_max_frames_in_flight
-			};
-			ImGui_ImplToaster_Init(imgui_toaster_init_info);
-			ImGui_ImplGlfw_InitForVulkan(p_app.window.window, true);
 		};
 		app_layer.destroyFn = +[](Application &p_app, void *p_layer) mutable -> void
 		{
-			ImGui_ImplToaster_Shutdown();
-			ImGui_ImplGlfw_Shutdown();
-			ImGui::DestroyContext();
 		};
 		app_layer.onUpdateFn = +[](Application &p_app, void *p_layer, float32 p_dt) mutable -> void
 		{
 		};
 		app_layer.onRenderFn = +[](Application &p_app, void *p_layer, gpu::CommandListHandle p_cmd) mutable -> void
 		{
+			IG_PROFILE_SCP_N("app_layer.onRenderFn");
+
 			const gpu::TextureHandle swapchain_target{p_app.window.currentTexture};
 
 			gpu::cmd_bind_resource_heap(p_app.gpuCtx, p_cmd, p_app.resourceHeap);
@@ -168,10 +149,16 @@ TST_OS_WINMAIN()
 
 			ImGui::ShowDemoWindow();
 
+			ImGui::Begin("Test");
+
+			ImGui::Text("FPS: %d", p_app.fps);
+
+			ImGui::End();
+
 			ImGui::Render();
 
 			const gpu::RenderingInfo rendering_info{
-				.renderArea = knl::window_get_size(p_app.window),
+				.renderArea = knl::window_get_rendering_area_size(p_app.window),
 				.colourAttachments = {
 					gpu::RenderingAttachmentInfo{
 						.clearValue = gpu::ClearColourValue{1.0f, 0.0f, 1.0f, 1.0f},
@@ -184,73 +171,101 @@ TST_OS_WINMAIN()
 			};
 
 			gpu::cmd_begin_rendering(p_app.gpuCtx, p_cmd, rendering_info);
-
 			ImGui_ImplToaster_RenderDrawData(ImGui::GetDrawData(), p_cmd);
-
 			gpu::cmd_end_rendering(p_app.gpuCtx, p_cmd);
-
-			if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
-			{
-				ImGui::UpdatePlatformWindows();
-				ImGui::RenderPlatformWindowsDefault();
-			}
 		};
 
-		app.layers[0u].initFn(app, app.layers[0u].userData);
+		ImGui::SetAllocatorFunctions([](uint64 p_size, void *) -> void *
+									 {
+										 return TST_MALLOC(p_size);
+									 }, [](void *p_ptr, void *) -> void
+									 {
+										 TST_FREE(p_ptr);
+									 });
 
+		(void) ImGui::CreateContext();
+		ImGui_ImplToaster_InitInfo imgui_toaster_init_info{
+			.gpuCtx = app.gpuCtx,
+			.frameCtx = app.frameCtx,
+			.uploadCtx = app.uploadCtx,
+			.resourceHeap = app.resourceHeap,
+			.samplerHeap = app.samplerHeap,
+		};
+		ImGui_ImplToaster_Init(imgui_toaster_init_info);
+		ImGui_ImplGlfw_InitForVulkan(app.window.window, true);
+
+		auto &io{ImGui::GetIO()};
+		io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
+
+		app.layers[0u].initFn(app, app.layers[0u].userData);
 		Vector<gpu::CommandAllocatorHandle> command_allocators(app.maxFramesInFlight);
 		Vector<gpu::CommandListHandle>      command_lists(app.maxFramesInFlight);
 		for (uint32 i{0u}; i < app.maxFramesInFlight; ++i)
 		{
-			command_allocators[i] = gpu::cmd_allocator_create(app.gpuCtx, gpu::EQueueType::eGraphics);
+			command_allocators[i] = gpu::cmd_allocator_get_or_create(app.gpuCtx, gpu::EQueueType::eGraphics);
 			gpu::cmd_list_allocate_n(app.gpuCtx, command_allocators[i], std::span<gpu::CommandListHandle>{&command_lists[i], 1ull});
 		}
-
-		timeBeginPeriod(1u);
-
 		auto last_time{std::chrono::steady_clock::now()};
-		// gpu::swapchain_set_max_framerate(app.gpuCtx, app.window.swapchain, gpu::c_uncappedFramerate); // vkSetLatencySleepModeNV
+
+		knl::window_set_max_framerate(app.window, gpu::c_uncappedFramerate);
+
+		float64 accumulator{0.0};
+		uint64  frame_count{0ull};
 		while (true)
 		{
-			// gpu::swapchain_wait_for_framerate(app.gpuCtx, app.window.swapchain); // vkLatencySleepNV + vkWaitSemaphores
-			// gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::eInputSample);
+			{
+				IG_PROFILE_SCP_N("swapchain_wait_for_framerate");
 
-			if (!window_process_messages(app.window)) // glfwPollEvents. returns !glfwWindowShouldClose(...);
+				gpu::swapchain_wait_for_framerate(app.gpuCtx, app.window.swapchain); // vkLatencySleepNV + vkWaitSemaphores
+				gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::eInputSample);
+			}
+			if (!knl::window_process_messages(app.window)) // glfwPollEvents. returns !glfwWindowShouldClose(...);
 				break;
 
-			if (!window_check_for_resize(app.window))
+			if (!knl::window_check_for_resize(app.window))
 				continue;
 
 			gpu::poll_uploads(app.uploadCtx);
 			gpu::begin_frame(app.frameCtx, app.frameIndex);
-
 			auto                           current_time{std::chrono::steady_clock::now()};
-			std::chrono::duration<float32> elapsed{current_time - last_time};
-			app.deltaTime = elapsed.count();
+			std::chrono::duration<float64> elapsed{current_time - last_time};
+			app.deltaTime = static_cast<float32>(elapsed.count());
 			last_time     = current_time;
+
+			accumulator += elapsed.count();
+			++frame_count;
+
+			if (accumulator >= 0.5)
+			{
+				app.fps     = static_cast<uint32>(static_cast<float64>(frame_count) / accumulator);
+				frame_count = 0ull;
+				accumulator = 0.0;
+			}
+
+			if (!knl::window_begin_frame(app.window)) // Attempts to acquire the image
+			{
+				TST_LOG_WARN("Failed to acquire swapchain image. Skipping frame...");
+				continue;
+			}
 
 			gpu::CommandListHandle &cmd{command_lists[app.frameIndex]};
 			gpu::cmd_allocator_reset(app.gpuCtx, command_allocators[app.frameIndex]);
 			gpu::cmd_list_open(app.gpuCtx, cmd);
 
-			if (!window_begin_frame(app.window, cmd)) // Attempts to acquire the image
-			{
-				gpu::cmd_allocator_reset(app.gpuCtx, command_allocators[app.frameIndex]);
-				continue;
-			}
+			gpu::swapchain_insert_pre_render_resource_barrier(app.gpuCtx, cmd, app.window.currentTexture);
 
-			if (!window_is_minimised(app.window))
+			if (!knl::window_is_minimised(app.window))
 			{
-				// gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::eSimulationStart);
+				gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::eSimulationStart);
 				for (auto &layer: app.layers)
 				{
 					if (layer.onUpdateFn)
 						layer.onUpdateFn(app, layer.userData, app.deltaTime);
 				}
-				// gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::eSimulationEnd);
+				gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::eSimulationEnd);
 			}
-			// gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::eRendersubmitStart);
-			if (!window_is_minimised(app.window))
+			gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::eRendersubmitStart);
+			if (!knl::window_is_minimised(app.window))
 			{
 				for (auto &layer: app.layers)
 				{
@@ -259,17 +274,43 @@ TST_OS_WINMAIN()
 				}
 			}
 
-			// gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::eRendersubmitEnd);
-			// gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::ePresentStart);
-			window_submit_and_present(app.window, app.frameCtx, cmd); // also updates the input states
-			// gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::ePresentEnd);
+			gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::eRendersubmitEnd);
+			gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::ePresentStart);
+
+			{
+				IG_PROFILE_SCP_N("Submit and present main viewport");
+				knl::window_submit_and_present(app.window, app.frameCtx, cmd); // also updates the input states
+			}
+			gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::ePresentEnd);
+
+			{
+				if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
+				{
+					{
+						IG_PROFILE_SCP_N("Render viewports");
+
+						ImGui::UpdatePlatformWindows();
+						ImGui::RenderPlatformWindowsDefault();
+					}
+
+					{
+						IG_PROFILE_SCP_N("Submit viewports");
+						ImGui_ImplToaster_UpdateViewports();
+					}
+				}
+			}
 
 			app.frameIndex = (app.frameIndex + 1u) % app.maxFramesInFlight;
 		}
 
-		timeEndPeriod(1u);
-
 		gpu::wait_queue_idle(app.gpuCtx, gpu::EQueueType::eGraphics); // Wait for the commands lists to finish before destroying the allocators
+
+		for (uint32 i{0u}; i < c_max_frames_in_flight; ++i)
+		{
+			gpu::cmd_list_free(app.gpuCtx, command_allocators[i], command_lists[i]);
+			gpu::cmd_allocator_destroy(app.gpuCtx, command_allocators[i]);
+		}
+
 		for (auto &alloc: command_allocators)
 			gpu::cmd_allocator_destroy(app.gpuCtx, alloc);
 
@@ -281,8 +322,12 @@ TST_OS_WINMAIN()
 			if (layer.destroyFn)
 				layer.destroyFn(app, layer.userData);
 		}
-		knl::window_destroy(app.window);
 
+		ImGui_ImplToaster_Shutdown();
+		ImGui_ImplGlfw_Shutdown();
+		ImGui::DestroyContext();
+
+		knl::window_destroy(app.window);
 		gpu::upload_ctx_destroy(app.uploadCtx);
 		gpu::frame_ctx_destroy(app.frameCtx);
 		gpu::allocation_ctx_destroy(app.allocCtx);
@@ -291,13 +336,9 @@ TST_OS_WINMAIN()
 
 	knl::window_shutdown_api();
 
-	#endif
+	os::output_console_destroy(output_console);
 
-	rpmalloc_finalize();
-
-	#ifndef NDEBUG
-	os::output_console_destroy();
-	#endif
+	allocator_destroy(allocator);
 
 	return 0;
 }

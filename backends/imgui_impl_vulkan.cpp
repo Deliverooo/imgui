@@ -1810,11 +1810,10 @@ bool ImGui_ImplVulkan_Init(ImGui_ImplToaster_InitInfo *info)
 	{
 		#ifdef IMGUI_IMPL_VULKAN_HAS_DYNAMIC_RENDERING
 		#ifndef IMGUI_IMPL_VULKAN_USE_LOADER
-		ImGui_ImplVulkan_LoadDynamicRenderingFunctions(info->ApiVersion,
-													   [](const char *function_name, void *user_data)
-													   {
-														   return vkGetDeviceProcAddr((VkDevice) user_data, function_name);
-													   }, (void *) info->Device);
+		ImGui_ImplVulkan_LoadDynamicRenderingFunctions(info->ApiVersion, [](const char *function_name, void *user_data)
+		{
+			return vkGetDeviceProcAddr((VkDevice) user_data, function_name);
+		}, (void *) info->Device);
 		#endif
 		IM_ASSERT(ImGuiImplVulkanFuncs_vkCmdBeginRenderingKHR != nullptr); IM_ASSERT(ImGuiImplVulkanFuncs_vkCmdEndRenderingKHR != nullptr);
 		#else
