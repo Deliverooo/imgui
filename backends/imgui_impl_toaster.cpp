@@ -253,6 +253,7 @@ void ImGui_ImplToaster_RenderDrawData(ImDrawData *draw_data, gpu::CommandListHan
 	// Render command lists
 	// (Because we merged all buffers into a single one, we maintain our own offset into them)
 	uint32 last_tex_heap_slot{UINT32_MAX};
+	uint32 last_sampler_heap_slot{UINT32_MAX};
 	uint32 global_vtx_offset{0u};
 	uint32 global_idx_offset{0u};
 	for (const ImDrawList *draw_list: draw_data->CmdLists)
@@ -297,16 +298,18 @@ void ImGui_ImplToaster_RenderDrawData(ImDrawData *draw_data, gpu::CommandListHan
 				gpu::cmd_set_scissor(bd->gpuCtx, p_command_list, scissor);
 
 				// Bind DescriptorSet with font or user texture
-				auto tex_heap_slot = static_cast<uint32>(pcmd->GetTexID());
-				if (tex_heap_slot != last_tex_heap_slot)
+				const uint32 tex_heap_slot{static_cast<uint32>(pcmd->GetTexID() & 0xFFFFFFFFull)};
+				const uint32 sampler_heap_slot{static_cast<uint32>((pcmd->GetTexID() >> 32u) & 0xFFFFFFFFull)};
+				if (tex_heap_slot != last_tex_heap_slot || sampler_heap_slot != last_sampler_heap_slot)
 				{
 					PushData::TexData tex_data{};
 					tex_data.texHeapSlot     = tex_heap_slot;
-					tex_data.samplerHeapSlot = bd->TexSamplerLinearHeapSlot;
+					tex_data.samplerHeapSlot = sampler_heap_slot;
 					IM_ASSERT(tex_data.texHeapSlot != UINT32_MAX && tex_data.samplerHeapSlot != UINT32_MAX);
 					gpu::cmd_push_data<PushData::TexData>(bd->gpuCtx, p_command_list, tex_data, offsetof(PushData, texData));
 				}
-				last_tex_heap_slot = tex_heap_slot;
+				last_tex_heap_slot     = tex_heap_slot;
+				last_sampler_heap_slot = sampler_heap_slot;
 
 				// Draw
 				gpu::cmd_draw_indexed(bd->gpuCtx, p_command_list, pcmd->ElemCount, 1u, pcmd->IdxOffset + global_idx_offset,
@@ -592,6 +595,16 @@ void ImGui_ImplToaster_RemoveTexture(uint32 p_texture_slot)
 {
 	ImGui_ImplToaster_Data *bd = ImGui_ImplToaster_GetBackendData();
 	gpu::resource_descriptor_heap_free_texture_slot(bd->gpuCtx, bd->resourceHeap, p_texture_slot);
+}
+
+ImTextureID ImGui_ImplToaster_MakeTextureID(uint32 p_shader_read_heap_slot, uint32 p_sampler_heap_slot)
+{
+	ImGui_ImplToaster_Data *bd = ImGui_ImplToaster_GetBackendData();
+
+	if (p_sampler_heap_slot == UINT32_MAX)
+		p_sampler_heap_slot = bd->TexSamplerLinearHeapSlot;
+
+	return (static_cast<ImTextureID>(p_shader_read_heap_slot) << 32ull) | static_cast<ImTextureID>(p_sampler_heap_slot);
 }
 
 auto ImGui_ImplToaster_CreateWindow(ImGuiViewport *viewport) -> void

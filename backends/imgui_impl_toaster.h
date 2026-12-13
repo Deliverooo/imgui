@@ -18,7 +18,6 @@
 
 #endif
 
-
 namespace toaster::gpu
 {
 	struct GPUContext;
@@ -50,6 +49,9 @@ IMGUI_IMPL_API void ImGui_ImplToaster_UpdateTexture(ImTextureData *tex);
 
 IMGUI_IMPL_API uint32 ImGui_ImplToaster_AddTexture(toaster::gpu::TextureHandle p_texture);
 IMGUI_IMPL_API void   ImGui_ImplToaster_RemoveTexture(uint32 p_texture_slot);
+
+// If p_sampler_heap_slot is UINT32_MAX, it will default back to a linear sampler
+IMGUI_IMPL_API ImTextureID ImGui_ImplToaster_MakeTextureID(uint32 p_shader_read_heap_slot, uint32 p_sampler_heap_slot);
 
 struct ImGui_ImplToaster_RenderState
 {
