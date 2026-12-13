@@ -298,8 +298,8 @@ void ImGui_ImplToaster_RenderDrawData(ImDrawData *draw_data, gpu::CommandListHan
 				gpu::cmd_set_scissor(bd->gpuCtx, p_command_list, scissor);
 
 				// Bind DescriptorSet with font or user texture
-				const uint32 tex_heap_slot{static_cast<uint32>(pcmd->GetTexID() & 0xFFFFFFFFull)};
-				const uint32 sampler_heap_slot{static_cast<uint32>((pcmd->GetTexID() >> 32u) & 0xFFFFFFFFull)};
+				const uint32 tex_heap_slot{static_cast<uint32>((pcmd->GetTexID() >> 32u) & 0xFFFFFFFFull)};
+				const uint32 sampler_heap_slot{static_cast<uint32>(pcmd->GetTexID() & 0xFFFFFFFFull)};
 				if (tex_heap_slot != last_tex_heap_slot || sampler_heap_slot != last_sampler_heap_slot)
 				{
 					PushData::TexData tex_data{};
