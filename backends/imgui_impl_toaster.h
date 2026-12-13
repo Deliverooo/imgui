@@ -52,6 +52,8 @@ IMGUI_IMPL_API void   ImGui_ImplToaster_RemoveTexture(uint32 p_texture_slot);
 
 // If p_sampler_heap_slot is UINT32_MAX, it will default back to a linear sampler
 IMGUI_IMPL_API ImTextureID ImGui_ImplToaster_MakeTextureID(uint32 p_shader_read_heap_slot, uint32 p_sampler_heap_slot);
+IMGUI_IMPL_API uint32      ImGui_ImplToaster_GetTextureShaderReadHeapSlot(ImTextureID p_id);
+IMGUI_IMPL_API uint32      ImGui_ImplToaster_GetTextureSamplerHeapSlot(ImTextureID p_id);
 
 struct ImGui_ImplToaster_RenderState
 {

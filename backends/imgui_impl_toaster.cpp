@@ -298,8 +298,8 @@ void ImGui_ImplToaster_RenderDrawData(ImDrawData *draw_data, gpu::CommandListHan
 				gpu::cmd_set_scissor(bd->gpuCtx, p_command_list, scissor);
 
 				// Bind DescriptorSet with font or user texture
-				const uint32 tex_heap_slot{static_cast<uint32>((pcmd->GetTexID() >> 32u) & 0xFFFFFFFFull)};
-				const uint32 sampler_heap_slot{static_cast<uint32>(pcmd->GetTexID() & 0xFFFFFFFFull)};
+				const uint32 tex_heap_slot{ImGui_ImplToaster_GetTextureShaderReadHeapSlot(pcmd->GetTexID())};
+				const uint32 sampler_heap_slot{ImGui_ImplToaster_GetTextureSamplerHeapSlot(pcmd->GetTexID())};
 				if (tex_heap_slot != last_tex_heap_slot || sampler_heap_slot != last_sampler_heap_slot)
 				{
 					PushData::TexData tex_data{};
@@ -355,7 +355,7 @@ static void ImGui_ImplToaster_DestroyTexture(ImTextureData *tex)
 {
 	if (auto *backend_tex{static_cast<ImGui_ImplToaster_Texture *>(tex->BackendUserData)})
 	{
-		IM_ASSERT(backend_tex->heapSlot == static_cast<uint32>(tex->TexID));
+		IM_ASSERT(backend_tex->heapSlot == ImGui_ImplToaster_GetTextureShaderReadHeapSlot(tex->TexID));
 		ImGui_ImplToaster_Data *    bd = ImGui_ImplToaster_GetBackendData();
 		ImGui_ImplToaster_InitInfo *v  = &bd->ToasterInitInfo;
 		ImGui_ImplToaster_RemoveTexture(backend_tex->heapSlot);
@@ -395,7 +395,7 @@ void ImGui_ImplToaster_UpdateTexture(ImTextureData *tex)
 		backend_tex->heapSlot = ImGui_ImplToaster_AddTexture(backend_tex->texture);
 
 		// Store identifiers
-		tex->SetTexID(static_cast<ImTextureID>(backend_tex->heapSlot));
+		tex->SetTexID(ImGui_ImplToaster_MakeTextureID(backend_tex->heapSlot, bd->TexSamplerLinearHeapSlot));
 		tex->BackendUserData = backend_tex;
 	}
 
@@ -605,6 +605,16 @@ ImTextureID ImGui_ImplToaster_MakeTextureID(uint32 p_shader_read_heap_slot, uint
 		p_sampler_heap_slot = bd->TexSamplerLinearHeapSlot;
 
 	return (static_cast<ImTextureID>(p_shader_read_heap_slot) << 32ull) | static_cast<ImTextureID>(p_sampler_heap_slot);
+}
+
+uint32 ImGui_ImplToaster_GetTextureShaderReadHeapSlot(ImTextureID p_id)
+{
+	return static_cast<uint32>((p_id >> 32u) & 0xFFFFFFFFull);
+}
+
+uint32 ImGui_ImplToaster_GetTextureSamplerHeapSlot(ImTextureID p_id)
+{
+	return static_cast<uint32>(p_id & 0xFFFFFFFFull);
 }
 
 auto ImGui_ImplToaster_CreateWindow(ImGuiViewport *viewport) -> void
