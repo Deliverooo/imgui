@@ -1,7 +1,7 @@
 #include <filesystem>
 #include <iostream>
-#include <toast_os/console.hpp>
-#include <toast_os/entry_points.hpp>
+//#include <toast_os/console.hpp>
+//#include <toast_os/entry_points.hpp>
 
 #include <toast_gpu/api.hpp>
 #include <toast_gpu/upload.hpp>
@@ -17,19 +17,13 @@ using namespace toaster;
 #include <backends/imgui_impl_glfw.h>
 
 #include <GLFW/glfw3.h>
-#define GLFW_EXPOSE_NATIVE_WIN32
+#define GLFW_EXPOSE_NATIVE_WAYLAND
 #include <GLFW/glfw3native.h>
 
-#include <tracy/Tracy.hpp>
-#define IG_PROFILE_SCP_N(__name) ZoneScopedN(__name)
-
-TST_OS_WINMAIN()
+auto main(int32 p_argc, char **p_argv) -> int32
 {
 	Allocator allocator{};
 	allocator_create(allocator);
-
-	os::OutputConsole output_console{};
-	os::output_console_create(output_console, L"Toaster Test Output");
 
 	struct Application;
 
@@ -74,16 +68,19 @@ TST_OS_WINMAIN()
 	Application app;
 
 	{
+        knl::window_init_api();
+
 		// Create the GPU contexts
 		gpu::GPUContextDesc gpu_ctx_desc{};
-		gpu_ctx_desc.enableDebugInfo = false;
-		gpu_ctx_desc.usingSwapchain  = true;
-
+		gpu_ctx_desc.enableDebugInfo = true;
+		gpu_ctx_desc.usingSwapchain = true;
 		gpu_ctx_desc.maxConcurrentSwapchainWorkloads = c_max_frames_in_flight;
-		app.gpuCtx                                   = gpu::gpu_ctx_create(gpu_ctx_desc);
-		app.frameCtx                                 = gpu::frame_ctx_create(app.gpuCtx, gpu::FrameContextDesc{.maxFramesInFlight = c_max_frames_in_flight});
-		app.allocCtx                                 = gpu::allocation_ctx_create();
-		app.uploadCtx                                = gpu::upload_ctx_create(app.gpuCtx, app.allocCtx, gpu::UploadContextDesc{.maxAllocationCommandLists = 2u});
+		gpu_ctx_desc.waylandDisplay = glfwGetWaylandDisplay();
+
+		app.gpuCtx = gpu::gpu_ctx_create(gpu_ctx_desc);
+		app.frameCtx     = gpu::frame_ctx_create(app.gpuCtx, gpu::FrameContextDesc{.maxFramesInFlight = c_max_frames_in_flight});
+		app.allocCtx     = gpu::allocation_ctx_create();
+		app.uploadCtx    = gpu::upload_ctx_create(app.gpuCtx, app.allocCtx, gpu::UploadContextDesc{.maxAllocationCommandLists = 2u});
 
 		app.resourceHeap = gpu::resource_descriptor_heap_create(app.gpuCtx, {128u, 128u});
 		app.samplerHeap  = gpu::sampler_descriptor_heap_create(app.gpuCtx, {8u});
@@ -101,7 +98,7 @@ TST_OS_WINMAIN()
 		{
 			for (const auto app{static_cast<Application *>(p_user_data)}; const auto &layer: app->layers)
 			{
-				if (p_event.isHandled())
+				if (p_event.handled)
 					continue;
 
 				if (layer.onEventFn)
@@ -136,8 +133,6 @@ TST_OS_WINMAIN()
 		};
 		app_layer.onRenderFn = +[](Application &p_app, void *p_layer, gpu::CommandListHandle p_cmd) mutable -> void
 		{
-			IG_PROFILE_SCP_N("app_layer.onRenderFn");
-
 			const gpu::TextureHandle swapchain_target{p_app.window.currentTexture};
 
 			gpu::cmd_bind_resource_heap(p_app.gpuCtx, p_cmd, p_app.resourceHeap);
@@ -215,8 +210,6 @@ TST_OS_WINMAIN()
 		while (true)
 		{
 			{
-				IG_PROFILE_SCP_N("swapchain_wait_for_framerate");
-
 				gpu::swapchain_wait_for_framerate(app.gpuCtx, app.window.swapchain); // vkLatencySleepNV + vkWaitSemaphores
 				gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::eInputSample);
 			}
@@ -279,7 +272,6 @@ TST_OS_WINMAIN()
 			gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::ePresentStart);
 
 			{
-				IG_PROFILE_SCP_N("Submit and present main viewport");
 				knl::window_submit_and_present(app.window, app.frameCtx, cmd); // also updates the input states
 			}
 			gpu::swapchain_set_frame_marker(app.gpuCtx, app.window.swapchain, gpu::EFrameMarker::ePresentEnd);
@@ -288,14 +280,11 @@ TST_OS_WINMAIN()
 				if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
 				{
 					{
-						IG_PROFILE_SCP_N("Render viewports");
-
 						ImGui::UpdatePlatformWindows();
 						ImGui::RenderPlatformWindowsDefault();
 					}
 
 					{
-						IG_PROFILE_SCP_N("Submit viewports");
 						ImGui_ImplToaster_UpdateViewports();
 					}
 				}
@@ -336,8 +325,6 @@ TST_OS_WINMAIN()
 	}
 
 	knl::window_shutdown_api();
-
-	os::output_console_destroy(output_console);
 
 	allocator_destroy(allocator);
 

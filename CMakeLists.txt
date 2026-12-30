@@ -34,7 +34,7 @@ if(IMGUI_BUILD_TESTS)
 			tracy
 			URL https://github.com/wolfpld/tracy/archive/refs/tags/v0.14.1.zip
 	)
-	FetchContent_MakeAvailable(tracy)
+    FetchContent_MakeAvailable(tracy)
 
 	target_compile_definitions(ImGui PUBLIC IG_TST_PROFILE_ENABLE)
 	target_link_libraries(ImGui PUBLIC Tracy::TracyClient)
@@ -45,11 +45,9 @@ target_sources(ImGui PRIVATE ${IMGUI_SRC})
 target_include_directories(ImGui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 if (IMGUI_BUILD_TESTS)
+	add_executable(ImGuiTest)
 
-
-	add_executable(ImGuiTest WIN32)
-
-	target_link_libraries(ImGuiTest PRIVATE ImGui Toaster::ToastKernel Toaster::ToastOS)
+	target_link_libraries(ImGuiTest PRIVATE ImGui Toaster::ToastKernel)
 	target_sources(ImGuiTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/examples/example_toaster/main.cpp")
 	target_include_directories(ImGuiTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/examples/example_toaster")
 endif ()

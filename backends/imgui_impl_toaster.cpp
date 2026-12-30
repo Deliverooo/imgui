@@ -6,10 +6,12 @@ using namespace toaster;
 
 #include <backends/vulkan/glsl_shader.frag.h>
 #include <backends/vulkan/glsl_shader.vert.h>
+
 #include <toast_gpu/api.hpp>
 #include <toast_gpu/frame.hpp>
 #include <toast_gpu/upload.hpp>
-#include <toast_lib/util_defines.h>
+
+#include <toast_lib/util_defines.hpp>
 
 #ifndef IM_MAX
 #define IM_MAX(A, B)    (((A) >= (B)) ? (A) : (B))
